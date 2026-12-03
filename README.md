@@ -7,7 +7,7 @@ A CLI tool that automates importing anime and series media files into [Sonarr](h
 - **Sonarr integration** -- Fetches your series library and episode data via the Sonarr API. Automatically triggers a rescan after importing files.
 - **Anime-aware filename parsing** -- Parses `[SubGroup] Title - 03.mkv` style filenames, handling leading bracket groups, version suffixes (`v2`), and trailing metadata tags (`[1080p][HEVC]`).
 - **Fuzzy title matching** -- Normalizes titles (case, punctuation, whitespace) and matches against Sonarr series titles and alternate titles.
-- **Automatic transcoding** -- Detects video codec via ffprobe. H.264 files are transcoded to HEVC (NVENC) with HandBrake; HEVC files are copied directly.
+- **Automatic transcoding** -- Detects video codec via ffprobe. H.264 files are transcoded to HEVC (NVENC) with HandBrake, with every audio track passed through untouched; HEVC files are copied directly.
 - **Episode deduplication** -- Skips episodes that already have a file in Sonarr.
 - **Colorized output** -- Shows processing progress and a summary of processed/unmatched files.
 

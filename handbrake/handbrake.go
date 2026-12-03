@@ -20,6 +20,13 @@ func Run(inputFile, outputFile string, quality int) (bool, error) {
 		"--encoder-preset=medium",
 		"--encoder-profile=main",
 		"--all-audio",
+		// Pass every audio track through untouched. Without an encoder,
+		// --all-audio falls back to HandBrakeCLI's default: a 128 kb/s stereo
+		// MP3 re-encode that downmixes 5.1. Codecs HandBrake can't pass
+		// through (PCM, Vorbis) become AAC instead.
+		"--aencoder", "copy",
+		"--audio-copy-mask", "aac,ac3,eac3,truehd,dts,dtshd,mp2,mp3,flac,opus",
+		"--audio-fallback", "av_aac",
 		"--all-subtitles",
 		"-q", strconv.Itoa(quality),
 		"-f", "av_mkv",
