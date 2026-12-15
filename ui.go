@@ -11,8 +11,6 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
-
-	"golang.org/x/sys/unix"
 )
 
 type glyphSet struct {
@@ -61,11 +59,6 @@ func newUI() *UI {
 	return u
 }
 
-func isTerminal(f *os.File) bool {
-	_, err := unix.IoctlGetTermios(int(f.Fd()), unix.TCGETS)
-	return err == nil
-}
-
 // utf8Locale follows the C library's precedence: the first non-empty of
 // LC_ALL, LC_CTYPE and LANG decides the charmap.
 func utf8Locale() bool {
@@ -81,11 +74,10 @@ func (u *UI) termWidth() int {
 	if !u.tty {
 		return 1 << 16
 	}
-	ws, err := unix.IoctlGetWinsize(int(os.Stdout.Fd()), unix.TIOCGWINSZ)
-	if err != nil || ws.Col == 0 {
-		return 80
+	if w := terminalWidth(os.Stdout); w > 0 {
+		return w
 	}
-	return int(ws.Col)
+	return 80
 }
 
 func (u *UI) clearLive() {
