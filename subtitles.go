@@ -82,10 +82,6 @@ func englishForcedTracksToClear(filePath string) ([]int, error) {
 // subtitle tracks of an MKV using mkvpropedit. Only that header property is
 // touched; no stream data is re-encoded.
 func clearForcedFlags(filePath string, tracks []int) error {
-	if _, err := exec.LookPath("mkvpropedit"); err != nil {
-		return fmt.Errorf("mkvpropedit not found in $PATH; please install mkvtoolnix")
-	}
-
 	args := []string{filePath}
 	for _, n := range tracks {
 		args = append(args, "--edit", fmt.Sprintf("track:s%d", n), "--set", "flag-forced=0")

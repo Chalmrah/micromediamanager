@@ -1,20 +1,20 @@
 package main
 
 import (
-	"fmt"
+	"context"
+	"io"
 	"os"
 	"os/exec"
+	"time"
 )
 
 // remuxToMKV copies every stream from inputFile into a Matroska container at
 // outputFile without re-encoding (ffmpeg -map 0 -c copy). Stream dispositions
-// such as the forced flag are preserved.
-func remuxToMKV(inputFile, outputFile string) error {
-	if _, err := exec.LookPath("ffmpeg"); err != nil {
-		return fmt.Errorf("ffmpeg not found in $PATH; please install ffmpeg")
-	}
-
-	cmd := exec.Command("ffmpeg",
+// such as the forced flag are preserved. ffmpeg's output goes to log, or to
+// the terminal as well when raw is set.
+func remuxToMKV(ctx context.Context, inputFile, outputFile string, log io.Writer, raw bool) error {
+	cmd := exec.CommandContext(ctx, "ffmpeg",
+		"-nostdin",
 		"-loglevel", "error",
 		"-i", inputFile,
 		"-map", "0",
@@ -22,10 +22,18 @@ func remuxToMKV(inputFile, outputFile string) error {
 		"-y",
 		outputFile,
 	)
-	cmd.Stderr = os.Stderr
+	cmd.WaitDelay = 5 * time.Second
+	cmd.Stdout = log
+	cmd.Stderr = log
+	if raw {
+		cmd.Stderr = io.MultiWriter(log, os.Stderr)
+	}
 	if err := cmd.Run(); err != nil {
 		// Don't leave a partial file behind for Sonarr to import.
 		os.Remove(outputFile)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return err
 	}
 	return nil

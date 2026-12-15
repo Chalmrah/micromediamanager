@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"io"
-	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,15 +41,6 @@ func copyFile(src, dst string) error {
 	}
 
 	return nil
-}
-
-func readSourceFolderFiles(sourceFolder string) []os.DirEntry {
-	dir, err := os.ReadDir(sourceFolder)
-	if err != nil {
-		log.Fatalf("Unable to read folder %v: %v", sourceFolder, err)
-	}
-
-	return dir
 }
 
 // filenameSanitizer replaces characters that are illegal in file names on
