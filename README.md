@@ -9,7 +9,7 @@ A CLI tool that automates importing anime and series media files into [Sonarr](h
 - **Fuzzy title matching** -- Normalizes titles (case, punctuation, whitespace) and matches against Sonarr series titles and alternate titles.
 - **Automatic transcoding** -- Detects video codec via ffprobe. H.264 files are transcoded to HEVC (NVENC) with HandBrake, with every audio track passed through untouched; HEVC files are copied directly.
 - **Episode deduplication** -- Skips episodes that already have a file in Sonarr.
-- **Batch output** -- One row per file to import, a progress row for the file in flight, then a summary of processed, failed and unmatched files. Glyphs fall back to ASCII when the locale isn't UTF-8 or `TERM=linux`; colour follows `NO_COLOR`. Every decision and all HandBrake/ffmpeg output goes to `~/.local/state/micromediamanager/last-run.txt` (`$XDG_STATE_HOME`), and `MMM_RAW=1` shows the tool output as-is. Exits 1 if any file failed and 130 on Ctrl-C.
+- **Batch output** -- One row per file to import, a progress row for the file in flight, then a summary of processed, failed and unmatched files. Glyphs fall back to ASCII when the locale isn't UTF-8 or `TERM=linux`; colour follows `NO_COLOR`. Tool output isn't kept: a failed file shows its last HandBrake or ffmpeg error line in the summary, and `MMM_RAW=1` shows the tool output as-is. Exits 1 if any file failed and 130 on Ctrl-C.
 
 ## Requirements
 

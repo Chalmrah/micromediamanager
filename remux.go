@@ -10,9 +10,9 @@ import (
 
 // remuxToMKV copies every stream from inputFile into a Matroska container at
 // outputFile without re-encoding (ffmpeg -map 0 -c copy). Stream dispositions
-// such as the forced flag are preserved. ffmpeg's output goes to log, or to
+// such as the forced flag are preserved. ffmpeg's output goes to out, and to
 // the terminal as well when raw is set.
-func remuxToMKV(ctx context.Context, inputFile, outputFile string, log io.Writer, raw bool) error {
+func remuxToMKV(ctx context.Context, inputFile, outputFile string, out io.Writer, raw bool) error {
 	cmd := exec.CommandContext(ctx, "ffmpeg",
 		"-nostdin",
 		"-loglevel", "error",
@@ -23,10 +23,10 @@ func remuxToMKV(ctx context.Context, inputFile, outputFile string, log io.Writer
 		outputFile,
 	)
 	cmd.WaitDelay = 5 * time.Second
-	cmd.Stdout = log
-	cmd.Stderr = log
+	cmd.Stdout = out
+	cmd.Stderr = out
 	if raw {
-		cmd.Stderr = io.MultiWriter(log, os.Stderr)
+		cmd.Stderr = io.MultiWriter(out, os.Stderr)
 	}
 	if err := cmd.Run(); err != nil {
 		// Don't leave a partial file behind for Sonarr to import.

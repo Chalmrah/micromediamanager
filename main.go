@@ -14,12 +14,11 @@
 //
 // Environment:
 //
-//	MMM_RAW=1       show HandBrake and ffmpeg output as-is, with no progress row
-//	NO_COLOR        disable colour
-//	XDG_STATE_HOME  where the run log goes (default ~/.local/state)
+//	MMM_RAW=1   show HandBrake and ffmpeg output as-is, with no progress row
+//	NO_COLOR    disable colour
 //
-// Every decision and all tool output is written to
-// $XDG_STATE_HOME/micromediamanager/last-run.txt, replaced on each run.
+// Tool output isn't kept: a failed file shows its last error line in the
+// summary.
 package main
 
 import (
@@ -126,16 +125,6 @@ func main() {
 		sourceFolder = abs
 	}
 
-	rl, err := openRunLog()
-	if err != nil {
-		ui.summaryLine(rowWarn, []string{"Can't write the run log, continuing without it: " + err.Error()})
-	}
-	rl.Printf("micromediamanager %s (%s)  config=%s  source=%s  dry-run=%v", buildVersion, buildCommit, configFile, sourceFolder, dryRun)
-	logHint := ""
-	if rl.path != "" {
-		logHint = "log " + tildify(rl.path)
-	}
-
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -198,14 +187,12 @@ func main() {
 
 		title, seasonNum, episodeNum, explicitSeason, err := ParseFilename(name)
 		if err != nil {
-			rl.Printf("unparsed  %s  (%v)", name, err)
 			unmatched.add(name, "")
 			continue
 		}
 
 		series := MatchSeries(allSeries, title)
 		if series == nil {
-			rl.Printf("no series  %s  (parsed title %q)", name, title)
 			unmatched.add(title, fmt.Sprintf("%02d", episodeNum))
 			continue
 		}
@@ -214,10 +201,9 @@ func main() {
 		if !ok && !fetchFailed[series.ID] {
 			episodes, err = getSeriesEpisodes(config, httpClient, series.ID)
 			if err != nil {
-				rl.Printf("episode fetch failed for %s: %v", series.Title, err)
 				fetchFailed[series.ID] = true
 				ui.row(rowFail, series.Title, "match", "", "", "Sonarr episode list failed")
-				failed = append(failed, series.Title)
+				failed = append(failed, series.Title+": "+err.Error())
 			} else {
 				episodeCache[series.ID] = episodes
 			}
@@ -228,12 +214,10 @@ func main() {
 
 		ep := MatchEpisode(episodes, seasonNum, episodeNum, series.SeriesType == "anime", explicitSeason)
 		if ep == nil {
-			rl.Printf("no episode  %s  (%s episode %d)", name, series.Title, episodeNum)
 			unmatched.add(series.Title, fmt.Sprintf("%02d", episodeNum))
 			continue
 		}
 		if ep.HasFile {
-			rl.Printf("skip  %s  (%s S%02dE%02d already has a file)", name, series.Title, ep.SeasonNumber, ep.EpisodeNumber)
 			skipped++
 			continue
 		}
@@ -252,9 +236,8 @@ func main() {
 		}
 		j.codec, err = getVideoCodec(j.srcPath)
 		if err != nil {
-			rl.Printf("probe failed  %s: %v", name, err)
 			ui.row(rowFail, j.name, "probe", "", "", "ffprobe failed")
-			failed = append(failed, j.name)
+			failed = append(failed, j.name+": "+err.Error())
 			continue
 		}
 		switch {
@@ -265,7 +248,6 @@ func main() {
 		default:
 			j.action = "transcode"
 		}
-		rl.Printf("plan  %s  ->  %s  (%s, %s)", name, j.dstPath, j.action, j.codec)
 		jobs = append(jobs, j)
 	}
 	ui.clearLive()
@@ -293,34 +275,32 @@ func main() {
 		}
 
 		if dryRun {
-			if tracks, err := englishForcedTracksToClear(j.srcPath); err == nil && len(tracks) > 0 {
-				rl.Printf("would clear forced flag on subtitle track(s) %v of %s", tracks, j.name)
-			}
 			ui.row(rowPlanned, j.name, j.action, human(j.srcSize), "", "")
 			processed++
 			affectedSeries[j.series.ID] = j.series
 			continue
 		}
 
-		rl.Printf("start  %s  %s", j.action, j.srcPath)
 		if err := os.MkdirAll(filepath.Dir(j.dstPath), 0o755); err != nil {
-			rl.Printf("mkdir failed: %v", err)
 			ui.row(rowFail, j.name, j.action, "", "", "can't create the season folder")
-			failed = append(failed, j.name)
+			failed = append(failed, j.name+": "+err.Error())
 			continue
 		}
 
 		start := time.Now()
-		if err := runJob(ctx, ui, rl, j, config.HandbrakeQuality, raw); err != nil {
+		tail := newTailBuffer(20)
+		if err := runJob(ctx, ui, tail, j, config.HandbrakeQuality, raw); err != nil {
 			if ctx.Err() != nil {
-				rl.Printf("interrupted during %s of %s", j.action, j.name)
 				ui.row(rowFail, j.name, j.action, "", "", "stopped")
 				interrupted = true
 				break
 			}
-			rl.Printf("%s failed for %s: %v", j.action, j.name, err)
 			ui.row(rowFail, j.name, j.action, "", "", failReason(j.action, err))
-			failed = append(failed, j.name)
+			why := tail.reason()
+			if why == "" {
+				why = err.Error()
+			}
+			failed = append(failed, j.name+": "+why)
 			continue
 		}
 		took := time.Since(start)
@@ -331,9 +311,8 @@ func main() {
 		}
 
 		kind := rowOK
-		if err := fixForcedSubs(j.dstPath, rl); err != nil {
-			rl.Printf("forced-flag fix failed for %s: %v", j.name, err)
-			subFixFailed = append(subFixFailed, j.name)
+		if err := fixForcedSubs(j.dstPath); err != nil {
+			subFixFailed = append(subFixFailed, j.name+": "+err.Error())
 			kind = rowWarn
 		}
 
@@ -342,7 +321,6 @@ func main() {
 			size = ui.arrowSize(human(j.srcSize), human(dstSize))
 		}
 		ui.row(kind, j.name, j.action, size, duration(took), "")
-		rl.Printf("done  %s  %s  %s", j.name, size, duration(took))
 
 		processed++
 		srcBytes += j.srcSize
@@ -355,14 +333,10 @@ func main() {
 	var rescanFailed []string
 	for _, s := range affectedSeries {
 		if dryRun {
-			rl.Printf("would rescan %s", s.Title)
 			continue
 		}
 		if _, err := client.SendCommand(&sonarr.CommandRequest{Name: "RescanSeries", SeriesID: s.ID}); err != nil {
-			rl.Printf("rescan failed for %s: %v", s.Title, err)
-			rescanFailed = append(rescanFailed, s.Title)
-		} else {
-			rl.Printf("rescan sent for %s", s.Title)
+			rescanFailed = append(rescanFailed, s.Title+": "+err.Error())
 		}
 	}
 
@@ -391,11 +365,7 @@ func main() {
 	}
 
 	if len(failed) > 0 {
-		parts := []string{fmt.Sprintf("%d failed", len(failed))}
-		if logHint != "" {
-			parts = append(parts, logHint)
-		}
-		ui.summaryLine(rowFail, parts)
+		ui.summaryLine(rowFail, []string{fmt.Sprintf("%d failed", len(failed))}, failed...)
 	}
 	if unmatched.count > 0 {
 		lines := unmatched.lines()
@@ -409,19 +379,14 @@ func main() {
 	if len(subFixFailed) > 0 {
 		ui.summaryLine(rowWarn, []string{
 			plural(len(subFixFailed), "forced-subtitle fix failed", "forced-subtitle fixes failed"),
-			strings.Join(subFixFailed, ", "),
-		})
+		}, subFixFailed...)
 	}
 	if len(rescanFailed) > 0 {
-		ui.summaryLine(rowWarn, []string{"rescan failed", strings.Join(rescanFailed, ", ")})
+		ui.summaryLine(rowWarn, []string{"rescan failed"}, rescanFailed...)
 	}
 
 	if interrupted {
-		var detail []string
-		if rl.path != "" {
-			detail = append(detail, tildify(rl.path))
-		}
-		ui.errLine("Interrupted.", detail...)
+		ui.errLine("Interrupted.", "The file in progress was removed; finished series were rescanned.")
 		os.Exit(130)
 	}
 	if len(failed) > 0 {
@@ -431,14 +396,14 @@ func main() {
 
 // runJob does the copy, remux or transcode for one job while drawing its
 // progress row.
-func runJob(ctx context.Context, ui *UI, rl *runLog, j job, quality int, raw bool) error {
+func runJob(ctx context.Context, ui *UI, tail *tailBuffer, j job, quality int, raw bool) error {
 	show := !raw
 	if show {
 		ui.progress(j.name, 0, "starting", true)
 	}
 
 	if j.action == "transcode" {
-		return handbrake.Run(ctx, j.srcPath, j.dstPath, quality, rl, raw, func(p handbrake.Progress) {
+		return handbrake.Run(ctx, j.srcPath, j.dstPath, quality, tail.Stream(), tail.Stream(), raw, func(p handbrake.Progress) {
 			if !show {
 				return
 			}
@@ -483,7 +448,7 @@ func runJob(ctx context.Context, ui *UI, rl *runLog, j job, quality int, raw boo
 		// copy finish and the loop stops before the next file.
 		err = copyFile(j.srcPath, j.dstPath)
 	} else {
-		err = remuxToMKV(ctx, j.srcPath, j.dstPath, rl, raw)
+		err = remuxToMKV(ctx, j.srcPath, j.dstPath, tail.Stream(), raw)
 	}
 	close(done)
 	wg.Wait()
@@ -492,7 +457,7 @@ func runJob(ctx context.Context, ui *UI, rl *runLog, j job, quality int, raw boo
 
 // fixForcedSubs clears a bogus forced flag on the English subtitle track when
 // the only English track is forced (header edit, no re-encode).
-func fixForcedSubs(path string, rl *runLog) error {
+func fixForcedSubs(path string) error {
 	tracks, err := englishForcedTracksToClear(path)
 	if err != nil {
 		return fmt.Errorf("subtitle probe: %w", err)
@@ -500,7 +465,6 @@ func fixForcedSubs(path string, rl *runLog) error {
 	if len(tracks) == 0 {
 		return nil
 	}
-	rl.Printf("clearing forced flag on subtitle track(s) %v", tracks)
 	return clearForcedFlags(path, tracks)
 }
 

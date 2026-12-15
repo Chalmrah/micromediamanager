@@ -20,11 +20,11 @@ type Progress struct {
 }
 
 // Run encodes inputFile to HEVC MKV at outputFile. HandBrake's stdout and
-// stderr are copied to log; stdout progress lines are parsed and passed to
-// onProgress. With raw set, both streams also go to the terminal untouched.
-// On failure the partial output is removed and the *exec.ExitError (or the
+// stderr are copied to the given writers; stdout progress lines are parsed
+// and passed to onProgress. With raw set, both streams also go to the
+// terminal untouched. On failure the partial output is removed and the *exec.ExitError (or the
 // context error) is returned.
-func Run(ctx context.Context, inputFile, outputFile string, quality int, log io.Writer, raw bool, onProgress func(Progress)) error {
+func Run(ctx context.Context, inputFile, outputFile string, quality int, stdout, stderr io.Writer, raw bool, onProgress func(Progress)) error {
 	cmdArgs := []string{
 		"--encoder", "nvenc_h265",
 		// NVENC presets are fastest..slowest (not x265 names like "veryslow",
@@ -50,11 +50,10 @@ func Run(ctx context.Context, inputFile, outputFile string, quality int, log io.
 	cmd := exec.CommandContext(ctx, "handbrakecli", cmdArgs...)
 	cmd.WaitDelay = 5 * time.Second
 
-	stdout := io.Writer(log)
-	cmd.Stderr = log
+	cmd.Stderr = stderr
 	if raw {
-		stdout = io.MultiWriter(log, os.Stdout)
-		cmd.Stderr = io.MultiWriter(log, os.Stderr)
+		stdout = io.MultiWriter(stdout, os.Stdout)
+		cmd.Stderr = io.MultiWriter(stderr, os.Stderr)
 	}
 
 	pipe, err := cmd.StdoutPipe()
